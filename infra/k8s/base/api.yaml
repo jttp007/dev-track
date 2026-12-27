@@ -1,0 +1,43 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: api, labels: { app: api } }
+spec:
+  replicas: 2
+  revisionHistoryLimit: 5
+  # An old copy stops only after a new one is ready. A version that never gets ready therefore never replaces a working one.
+  strategy: { type: RollingUpdate, rollingUpdate: { maxUnavailable: 0, maxSurge: 1 } }
+  progressDeadlineSeconds: 90
+  selector: { matchLabels: { app: api } }
+  template:
+    metadata: { labels: { app: api } }
+    spec:
+      automountServiceAccountToken: false
+      # Otherwise the service named api would set API_PORT=tcp://..., over our own setting.
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30
+      securityContext: { runAsNonRoot: true, runAsUser: 1000, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: api
+          image: devtrack/api:VERSION
+          envFrom: [{ configMapRef: { name: devtrack } }, { secretRef: { name: devtrack } }]
+          ports: [{ name: http, containerPort: 4000 }, { name: metrics, containerPort: 9464 }]
+          startupProbe: { httpGet: { path: /health/live, port: http }, periodSeconds: 2, failureThreshold: 30 }
+          readinessProbe: { httpGet: { path: /health/ready, port: http }, periodSeconds: 5, timeoutSeconds: 3 }
+          # Only the process itself: restarting the API does not repair a database that is away.
+          livenessProbe: { httpGet: { path: /health/live, port: http }, periodSeconds: 10, timeoutSeconds: 3 }
+          # Kubernetes stops sending requests and stops the process at the same time. Waiting lets the first one win.
+          lifecycle: { preStop: { sleep: { seconds: 5 } } }
+          resources: { requests: { cpu: 100m, memory: 160Mi }, limits: { memory: 384Mi } }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: api }
+spec:
+  selector: { app: api }
+  ports: [{ name: http, port: 4000, targetPort: http }]
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: api }
+spec: { minAvailable: 1, selector: { matchLabels: { app: api } } }

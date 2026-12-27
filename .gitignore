@@ -1,0 +1,16 @@
+node_modules/
+dist/
+.env
+.env.local
+*.log
+coverage/
+apps/api/src/generated/
+apps/web/dist/
+test-results/
+playwright-report/
+.terraform/
+*.tfstate*
+.claude/settings.local.json
+__pycache__/
+.pytest_cache/
+.tmp/

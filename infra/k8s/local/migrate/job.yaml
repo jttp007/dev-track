@@ -1,0 +1,25 @@
+# One job per version: a finished job cannot be changed, and its log stays readable for a day.
+apiVersion: batch/v1
+kind: Job
+metadata: { name: migrate-VERSION, labels: { app: migrate } }
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 180
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata: { labels: { app: migrate } }
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      # Otherwise the service named api would set API_PORT=tcp://..., over our own setting.
+      enableServiceLinks: false
+      securityContext: { runAsNonRoot: true, runAsUser: 1000, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: migrate
+          image: devtrack/migrate:VERSION
+          # The role that owns the tables is known to this job only, never to the application.
+          env: [{ name: MIGRATION_DATABASE_URL, valueFrom: { secretKeyRef: { name: devtrack-migrate, key: MIGRATION_DATABASE_URL } } }]
+          resources: { requests: { cpu: 100m, memory: 128Mi }, limits: { memory: 384Mi } }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          volumeMounts: [{ name: tmp, mountPath: /tmp }]
+      volumes: [{ name: tmp, emptyDir: {} }]

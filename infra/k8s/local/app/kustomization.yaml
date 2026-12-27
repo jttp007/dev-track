@@ -1,0 +1,16 @@
+# DevTrack on minikube, reached through a port forward on http://localhost:8091.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: devtrack
+resources: [../../base, ingress.yaml]
+configMapGenerator:
+  - name: devtrack
+    literals:
+      - NODE_ENV=production
+      - WEB_ORIGIN=http://localhost:8091
+      - REDIS_URL=redis://redis:6379
+      - SMTP_URL=smtp://mailpit:1025
+      # The local address has no HTTPS. Everywhere else this must stay true, which is the default.
+      - COOKIE_SECURE=false
+      # nginx is the only proxy on the port forward. Behind the ingress there are two.
+      - TRUST_PROXY=1

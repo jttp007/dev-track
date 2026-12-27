@@ -1,0 +1,109 @@
+{
+  "name": "Delivery",
+  "description": "How often production changes, how long a change takes to get there, and how often it goes wrong.",
+  "cards": [
+    {
+      "name": "Production releases",
+      "display": "scalar",
+      "size": [
+        6,
+        3
+      ],
+      "sql": [
+        "SELECT count(*) AS releases FROM marts.fct_deployment d JOIN marts.dim_project p USING (project_id)",
+        "WHERE [[p.name = {{project}} AND]] d.status = 'SUCCEEDED' AND d.finished_on BETWEEN {{from}} AND {{to}}"
+      ]
+    },
+    {
+      "name": "Median lead time in days",
+      "display": "scalar",
+      "size": [
+        6,
+        3
+      ],
+      "sql": [
+        "SELECT coalesce((round((percentile_cont(0.5) WITHIN GROUP (ORDER BY lead_hours) / 24)::numeric, 1))::text, 'Not enough data') AS days FROM marts.fct_released_commit c JOIN marts.dim_project p USING (project_id)",
+        "WHERE [[p.name = {{project}} AND]] c.released_on BETWEEN {{from}} AND {{to}}"
+      ]
+    },
+    {
+      "name": "Change failure rate in percent",
+      "display": "scalar",
+      "size": [
+        6,
+        3
+      ],
+      "sql": [
+        "SELECT coalesce((round(100.0 * count(*) FILTER (WHERE caused_failure) / nullif(count(*), 0), 1))::text, 'Not enough data') AS percent FROM marts.fct_deployment d JOIN marts.dim_project p USING (project_id)",
+        "WHERE [[p.name = {{project}} AND]] d.status = 'SUCCEEDED' AND d.finished_on BETWEEN {{from}} AND {{to}}"
+      ]
+    },
+    {
+      "name": "Median time to restore in hours",
+      "display": "scalar",
+      "size": [
+        6,
+        3
+      ],
+      "sql": [
+        "SELECT coalesce((round((percentile_cont(0.5) WITHIN GROUP (ORDER BY restore_hours))::numeric, 1))::text, 'Not enough data') AS hours FROM marts.fct_deployment d JOIN marts.dim_project p USING (project_id)",
+        "WHERE [[p.name = {{project}} AND]] d.caused_failure AND d.finished_on BETWEEN {{from}} AND {{to}}"
+      ]
+    },
+    {
+      "name": "Production deployments per week",
+      "display": "bar",
+      "size": [
+        12,
+        7
+      ],
+      "sql": [
+        "SELECT date_trunc('week', d.finished_on)::date AS week, count(*) FILTER (WHERE d.status = 'SUCCEEDED' AND NOT caused_failure) AS without_a_problem, count(*) FILTER (WHERE caused_failure) AS caused_a_problem, count(*) FILTER (WHERE d.status = 'FAILED') AS workflow_failed FROM marts.fct_deployment d JOIN marts.dim_project p USING (project_id)",
+        "WHERE [[p.name = {{project}} AND]] d.finished_on BETWEEN {{from}} AND {{to}} GROUP BY 1 ORDER BY 1"
+      ],
+      "settings": {
+        "graph.dimensions": [
+          "week"
+        ],
+        "graph.metrics": [
+          "without_a_problem",
+          "caused_a_problem",
+          "workflow_failed"
+        ],
+        "stackable.stack_type": "stacked"
+      }
+    },
+    {
+      "name": "Lead time per week in days",
+      "display": "line",
+      "size": [
+        12,
+        7
+      ],
+      "sql": [
+        "SELECT date_trunc('week', c.released_on)::date AS week, percentile_cont(0.5) WITHIN GROUP (ORDER BY lead_hours) / 24 AS median FROM marts.fct_released_commit c JOIN marts.dim_project p USING (project_id)",
+        "WHERE [[p.name = {{project}} AND]] c.released_on BETWEEN {{from}} AND {{to}} GROUP BY 1 ORDER BY 1"
+      ],
+      "settings": {
+        "graph.dimensions": [
+          "week"
+        ],
+        "graph.metrics": [
+          "median"
+        ]
+      }
+    },
+    {
+      "name": "Releases by project",
+      "display": "table",
+      "size": [
+        24,
+        6
+      ],
+      "sql": [
+        "SELECT p.name AS project, count(*) FILTER (WHERE d.status = 'SUCCEEDED') AS releases, count(*) FILTER (WHERE caused_failure) AS caused_a_problem, count(*) FILTER (WHERE d.status = 'FAILED') AS failed_workflows FROM marts.fct_deployment d JOIN marts.dim_project p USING (project_id)",
+        "WHERE [[p.name = {{project}} AND]] d.finished_on BETWEEN {{from}} AND {{to}} GROUP BY 1 ORDER BY 2 DESC, 1"
+      ]
+    }
+  ]
+}

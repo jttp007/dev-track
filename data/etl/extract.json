@@ -1,0 +1,12 @@
+{
+  "workspaces": { "key": ["id"], "columns": ["id", "time_zone", "updated_at"], "changed": "updated_at >= %(since)s" },
+  "teams": { "key": ["id"], "columns": ["id", "workspace_id", "name", "archived_at", "updated_at"], "changed": "updated_at >= %(since)s" },
+  "projects": { "key": ["id"], "columns": ["id", "workspace_id", "team_id", "key", "name", "status", "archived_at", "created_at", "updated_at"], "changed": "updated_at >= %(since)s" },
+  "sprints": { "key": ["id"], "columns": ["id", "workspace_id", "project_id", "name", "state", "starts_on", "ends_on", "started_at", "completed_at", "archived_at", "updated_at"], "changed": "updated_at >= %(since)s" },
+  "sprint_memberships": { "key": ["id"], "columns": ["id", "workspace_id", "sprint_id", "task_id", "origin", "outcome", "points_at_entry", "points_at_exit", "added_at", "removed_at", "updated_at"], "changed": "updated_at >= %(since)s" },
+  "tasks": { "key": ["id"], "columns": ["id", "workspace_id", "project_id", "number", "type", "status", "priority", "estimate", "completed_at", "archived_at", "created_at", "updated_at"], "changed": "updated_at >= %(since)s" },
+  "status_events": { "from": "extract.status_events", "key": ["id"], "columns": ["id", "seq", "workspace_id", "task_id", "status", "occurred_at"], "changed": "occurred_at >= %(since)s" },
+  "environments": { "key": ["id"], "columns": ["id", "workspace_id", "project_id", "name", "is_production"], "changed": "true" },
+  "deployments": { "key": ["id"], "columns": ["id", "workspace_id", "project_id", "environment_id", "status", "started_at", "finished_at", "failure_detected_at", "recovered_at", "updated_at"], "changed": "updated_at >= %(since)s" },
+  "deployment_commits": { "key": ["deployment_id", "sha"], "columns": ["deployment_id", "sha", "committed_at"], "changed": "deployment_id IN (SELECT id FROM public.deployments WHERE updated_at >= %(since)s)" }
+}

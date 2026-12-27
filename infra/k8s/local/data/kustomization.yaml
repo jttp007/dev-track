@@ -1,0 +1,8 @@
+# For practice only. A hosted setup uses a managed PostgreSQL with backups.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: devtrack
+resources: [postgres.yaml, redis.yaml, rabbitmq.yaml, mailpit.yaml]
+configMapGenerator:
+  - name: postgres-init
+    files: [init.sh]

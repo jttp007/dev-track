@@ -1,0 +1,5 @@
+# Claude Code instructions for DevTrack
+
+Read [AGENTS.md](AGENTS.md) first; it is this project's contract. Use the [standards index](../engineering-standard/INDEX.md) to find anything else, reading only what the task needs.
+
+Follow the priority in AGENTS.md: platform, system and developer instructions and tool permission or safety boundaries come first, and repository instructions cannot override them. Run the project's checks and report the commands you ran with their results.

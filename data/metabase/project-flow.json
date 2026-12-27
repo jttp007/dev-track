@@ -1,0 +1,138 @@
+{
+  "name": "Project flow",
+  "description": "How much work comes in and is finished, how long it takes, and how sprints compare with their plans.",
+  "cards": [
+    {
+      "name": "Finished tasks",
+      "display": "scalar",
+      "size": [
+        6,
+        3
+      ],
+      "sql": [
+        "SELECT count(*) AS finished FROM marts.fct_task_flow t JOIN marts.dim_project p USING (project_id)",
+        "WHERE [[p.name = {{project}} AND]] t.completed_on BETWEEN {{from}} AND {{to}}"
+      ]
+    },
+    {
+      "name": "Median cycle time in days",
+      "display": "scalar",
+      "size": [
+        6,
+        3
+      ],
+      "sql": [
+        "SELECT coalesce((round((percentile_cont(0.5) WITHIN GROUP (ORDER BY cycle_hours) / 24)::numeric, 1))::text, 'Not enough data') AS days FROM marts.fct_task_flow t JOIN marts.dim_project p USING (project_id)",
+        "WHERE [[p.name = {{project}} AND]] t.completed_on BETWEEN {{from}} AND {{to}}"
+      ]
+    },
+    {
+      "name": "Open tasks now",
+      "display": "scalar",
+      "size": [
+        6,
+        3
+      ],
+      "sql": [
+        "SELECT count(*) AS open FROM marts.fct_task_flow t JOIN marts.dim_project p USING (project_id)",
+        "WHERE [[p.name = {{project}} AND]] t.status NOT IN ('DONE', 'CANCELED')"
+      ]
+    },
+    {
+      "name": "Numbers are from",
+      "display": "scalar",
+      "size": [
+        6,
+        3
+      ],
+      "sql": [
+        "SELECT extracted_at FROM marts.refresh"
+      ]
+    },
+    {
+      "name": "Tasks created and finished per week",
+      "display": "bar",
+      "size": [
+        12,
+        7
+      ],
+      "sql": [
+        "SELECT date_trunc('week', d.date)::date AS week, sum(created) AS created, sum(finished) AS finished FROM marts.fct_project_daily d JOIN marts.dim_project p USING (project_id)",
+        "WHERE [[p.name = {{project}} AND]] d.date BETWEEN {{from}} AND {{to}} GROUP BY 1 ORDER BY 1"
+      ],
+      "settings": {
+        "graph.dimensions": [
+          "week"
+        ],
+        "graph.metrics": [
+          "created",
+          "finished"
+        ]
+      }
+    },
+    {
+      "name": "Open tasks per day",
+      "display": "area",
+      "size": [
+        12,
+        7
+      ],
+      "sql": [
+        "SELECT d.date, p.name AS project, sum(open_at_end) AS open FROM marts.fct_project_daily d JOIN marts.dim_project p USING (project_id)",
+        "WHERE [[p.name = {{project}} AND]] d.date BETWEEN {{from}} AND {{to}} GROUP BY 1, 2 ORDER BY 1, 2"
+      ],
+      "settings": {
+        "graph.dimensions": [
+          "date",
+          "project"
+        ],
+        "graph.metrics": [
+          "open"
+        ],
+        "stackable.stack_type": "stacked"
+      }
+    },
+    {
+      "name": "Cycle time per week in days",
+      "display": "line",
+      "size": [
+        12,
+        7
+      ],
+      "sql": [
+        "SELECT date_trunc('week', t.completed_on)::date AS week, percentile_cont(0.5) WITHIN GROUP (ORDER BY cycle_hours) / 24 AS median, percentile_cont(0.85) WITHIN GROUP (ORDER BY cycle_hours) / 24 AS p85 FROM marts.fct_task_flow t JOIN marts.dim_project p USING (project_id)",
+        "WHERE [[p.name = {{project}} AND]] t.completed_on BETWEEN {{from}} AND {{to}} GROUP BY 1 ORDER BY 1"
+      ],
+      "settings": {
+        "graph.dimensions": [
+          "week"
+        ],
+        "graph.metrics": [
+          "median",
+          "p85"
+        ]
+      }
+    },
+    {
+      "name": "Points planned and completed per sprint",
+      "display": "bar",
+      "size": [
+        12,
+        7
+      ],
+      "sql": [
+        "SELECT p.name || ', ' || s.name AS sprint, s.planned_points, s.completed_points FROM marts.fct_sprint s JOIN marts.dim_project p USING (project_id)",
+        "WHERE [[p.name = {{project}} AND]] s.state = 'COMPLETED' AND s.completed_on BETWEEN {{from}} AND {{to}} ORDER BY s.completed_on, 1"
+      ],
+      "settings": {
+        "graph.dimensions": [
+          "sprint"
+        ],
+        "graph.metrics": [
+          "planned_points",
+          "completed_points"
+        ]
+      }
+    }
+  ]
+}

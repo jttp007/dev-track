@@ -1,0 +1,194 @@
+# Local development services. Ports are open on this computer only (127.0.0.1).
+name: devtrack
+services:
+  db:
+    image: devtrack/postgres:18.7-vector1.0.0
+    build: { context: infra/docker, dockerfile: postgres.Dockerfile }
+    environment:
+      POSTGRES_PASSWORD: postgres_dev
+    ports: ["127.0.0.1:5434:5432"]
+    volumes:
+      # PostgreSQL 18 images keep data under /var/lib/postgresql, not /var/lib/postgresql/data.
+      - db:/var/lib/postgresql
+      - ./infra/postgres:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d devtrack"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  redis:
+    image: redis:8.12-trixie
+    # Jobs must never be evicted. Cache keys all expire, so memory stays bounded.
+    command: redis-server --maxmemory 256mb --maxmemory-policy noeviction --appendonly yes
+    ports: ["127.0.0.1:6379:6379"]
+    volumes: ["redis:/data"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  rabbitmq:
+    image: rabbitmq:4.4-management
+    # The node name contains the host name; a fixed one keeps the queues after the container is replaced.
+    hostname: devtrack-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: devtrack
+      RABBITMQ_DEFAULT_PASS: devtrack_dev
+    ports: ["127.0.0.1:5672:5672", "127.0.0.1:15672:15672"]
+    volumes: ["rabbitmq:/var/lib/rabbitmq"]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+  mailpit:
+    # Catches every email. Nothing leaves this computer.
+    image: axllent/mailpit:v1.35.1
+    ports: ["127.0.0.1:1025:1025", "127.0.0.1:8025:8025"]
+
+  # Everything below starts only with a profile.
+  # app: DevTrack itself from its images, on http://localhost:8090 (npm run app:up).
+  migrate:
+    profiles: [app]
+    image: devtrack/migrate:local
+    build: { context: ., dockerfile: infra/docker/Dockerfile, target: migrate }
+    environment:
+      MIGRATION_DATABASE_URL: postgresql://devtrack_owner:devtrack_owner_dev@db:5432/devtrack
+    depends_on: { db: { condition: service_healthy } }
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+  api: &api
+    profiles: [app]
+    image: devtrack/api:local
+    build: { context: ., dockerfile: infra/docker/Dockerfile, target: api, args: { VERSION: local } }
+    environment: &api-environment
+      WEB_ORIGIN: http://localhost:8090
+      DATABASE_URL: postgresql://devtrack_app:devtrack_app_dev@db:5432/devtrack
+      ANALYTICS_DATABASE_URL: postgresql://devtrack_marts:devtrack_marts_dev@db:5432/devtrack_analytics
+      METABASE_URL: http://localhost:3030
+      ASSISTANT_PROVIDER: ${ASSISTANT_PROVIDER:-builtin}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      REDIS_URL: redis://redis:6379
+      RABBITMQ_URL: amqp://devtrack:devtrack_dev@rabbitmq:5672
+      SMTP_URL: smtp://mailpit:1025
+      APP_SECRET: development-only-secret-change-me-please
+      COOKIE_SECURE: "false"
+      TRUST_PROXY: "1"
+    depends_on: &api-needs
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    init: true
+    stop_grace_period: 20s
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:9464/health/ready').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+  worker:
+    <<: *api
+    build: !reset null
+    command: ["node", "dist/worker.js"]
+    depends_on: { <<: *api-needs, api: { condition: service_healthy } }
+  web:
+    profiles: [app]
+    image: devtrack/web:local
+    build: { context: ., dockerfile: infra/docker/Dockerfile, target: web }
+    ports: ["127.0.0.1:8090:8080"]
+    depends_on: { api: { condition: service_healthy, restart: true } }
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  # monitoring: Prometheus on http://localhost:9090 and Grafana on http://localhost:3031 (npm run monitoring:up).
+  prometheus:
+    profiles: [monitoring]
+    image: prom/prometheus:v3.17.0
+    ports: ["127.0.0.1:9090:9090"]
+    volumes: ["./infra/monitoring/prometheus:/etc/prometheus:ro", "prometheus:/prometheus"]
+  grafana:
+    profiles: [monitoring]
+    image: grafana/grafana:13.4.1
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/devtrack.json
+    ports: ["127.0.0.1:3031:3000"]
+    volumes: ["./infra/monitoring/grafana/provisioning:/etc/grafana/provisioning:ro", "./infra/monitoring/grafana/dashboards:/etc/grafana/dashboards:ro"]
+    depends_on: [prometheus]
+  # data: Airflow on http://localhost:8088 and Metabase on http://localhost:3030 (npm run data:up).
+  # etl is the same pipeline without Airflow, for one run from a terminal (npm run data:run).
+  etl: &etl
+    profiles: [tools]
+    image: devtrack/airflow:local
+    build: { context: ., dockerfile: infra/docker/airflow.Dockerfile }
+    entrypoint: ["python", "-m", "etl.pipeline"]
+    environment: &etl-environment
+      SOURCE_DATABASE_URL: postgresql://devtrack_extract:devtrack_extract_dev@db:5432/devtrack
+      WAREHOUSE_DATABASE_URL: postgresql://devtrack_etl:devtrack_etl_dev@db:5432/devtrack_analytics
+    depends_on: { db: { condition: service_healthy } }
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+  airflow:
+    <<: *etl
+    profiles: [data]
+    # One container with all parts of Airflow is enough for one pipeline, and saves memory.
+    # shortcut: "standalone" is meant for one computer. Separate the scheduler, the DAG processor and the API server when this is hosted.
+    entrypoint: ["airflow", "standalone"]
+    environment:
+      <<: *etl-environment
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://devtrack_airflow:devtrack_airflow_dev@db:5432/devtrack_airflow
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__CORE__PARALLELISM: "2"
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"
+      # No sign-in: the port is open on this computer only.
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "true"
+      AIRFLOW__API__WORKERS: "1"
+      AIRFLOW__DAG_PROCESSOR__PARSING_PROCESSES: "1"
+      AIRFLOW__USAGE_DATA_COLLECTION__ENABLED: "false"
+    ports: ["127.0.0.1:8088:8080"]
+    mem_limit: 2g
+    volumes: ["airflow-logs:/opt/airflow/logs"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import json, urllib.request as r; h = json.load(r.urlopen('http://127.0.0.1:8080/api/v2/monitor/health')); assert h['metadatabase']['status'] == h['scheduler']['status'] == h['dag_processor']['status'] == 'healthy'"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 60s
+  metabase:
+    profiles: [data]
+    image: metabase/metabase:v0.66.3.4
+    environment:
+      MB_DB_TYPE: postgres
+      MB_DB_CONNECTION_URI: postgresql://db:5432/devtrack_metabase?user=devtrack_metabase&password=devtrack_metabase_dev
+      MB_ANON_TRACKING_ENABLED: "false"
+      MB_CHECK_FOR_UPDATES: "false"
+      MB_LOAD_SAMPLE_CONTENT: "false"
+      JAVA_OPTS: -Xmx900m
+    ports: ["127.0.0.1:3030:3000"]
+    mem_limit: 1800m
+    depends_on: { db: { condition: service_healthy } }
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+volumes:
+  db:
+  redis:
+  rabbitmq:
+  prometheus:
+  airflow-logs:

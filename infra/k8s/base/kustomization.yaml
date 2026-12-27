@@ -1,0 +1,5 @@
+# DevTrack itself. The database, Redis and RabbitMQ are not here: a hosted setup brings its own.
+# VERSION is replaced by scripts/deploy-local.mjs.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [api.yaml, worker.yaml, web.yaml]

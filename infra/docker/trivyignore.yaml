@@ -1,0 +1,8 @@
+# Findings that were looked at and accepted, each with its reason and an end date. Everything else stops the build.
+vulnerabilities:
+  - id: CVE-2026-121707
+    expired_at: 2027-03-31
+    statement: effect, inside the Prisma command line of the migrate image. It reads only our own configuration. Prisma 7.10.1 pins this version.
+  - id: CVE-2026-139877
+    expired_at: 2027-03-31
+    statement: mysql2, inside the Prisma command line of the migrate image. DevTrack uses PostgreSQL, so this driver never connects to anything.

@@ -1,0 +1,91 @@
+# Runs on every pull request and on main. Nothing here needs a secret.
+name: CI
+on:
+  pull_request:
+  push: { branches: [main] }
+permissions: { contents: read }
+concurrency: { group: "ci-${{ github.ref }}", cancel-in-progress: true }
+
+jobs:
+  static:
+    name: Lint, types and build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version-file: .nvmrc, cache: npm }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run build
+      - run: npm test -w @devtrack/shared && npm test -w @devtrack/web
+      - name: Check the workflows themselves
+        run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -color
+
+  tests:
+    name: API and browser tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version-file: .nvmrc, cache: npm }
+      # The same command that a new developer runs: services, settings, migrations and demonstration data.
+      - run: npm run setup
+      - name: The schema and the migrations must say the same
+        run: npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
+        working-directory: apps/api
+      - run: npm test -w @devtrack/api
+      - name: The data pipeline, in the Airflow image
+        run: npm run test:data
+      - name: Airflow can load the pipeline
+        run: docker compose run --rm --entrypoint python etl /opt/airflow/dags/devtrack_hourly.py
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with: { name: playwright-report, path: playwright-report, retention-days: 7 }
+
+  images:
+    name: Images and scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy: { matrix: { image: [api, migrate, web] } }
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -f infra/docker/Dockerfile --target "$IMAGE" --build-arg "VERSION=${GITHUB_SHA::12}" -t "devtrack/$IMAGE:$GITHUB_SHA" .
+        env: { IMAGE: "${{ matrix.image }}" }
+      - name: Refuse known serious problems that have a fix
+        run: >-
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD/infra/docker/trivyignore.yaml:/trivyignore.yaml:ro"
+          aquasec/trivy:0.77.0 image --quiet --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --ignorefile /trivyignore.yaml --exit-code 1 "devtrack/$IMAGE:$GITHUB_SHA"
+        env: { IMAGE: "${{ matrix.image }}" }
+      - name: Keep the tested image until the other jobs have passed
+        if: github.ref == 'refs/heads/main'
+        run: docker save "devtrack/$IMAGE:$GITHUB_SHA" | gzip > image.tar.gz
+        env: { IMAGE: "${{ matrix.image }}" }
+      - uses: actions/upload-artifact@v7
+        if: github.ref == 'refs/heads/main'
+        with: { name: "image-${{ matrix.image }}", path: image.tar.gz, retention-days: 1 }
+
+  publish:
+    name: Publish images
+    if: github.ref == 'refs/heads/main'
+    needs: [static, tests, images]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # Publishing needs more rights than testing, so only this job has them.
+    permissions: { packages: write }
+    strategy: { matrix: { image: [api, migrate, web] } }
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { name: "image-${{ matrix.image }}" }
+      - name: Push exactly the image that was scanned
+        run: |
+          target="ghcr.io/${GITHUB_REPOSITORY,,}/$IMAGE:$GITHUB_SHA"
+          docker load < image.tar.gz
+          docker tag "devtrack/$IMAGE:$GITHUB_SHA" "$target"
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$target"
+        env: { IMAGE: "${{ matrix.image }}", TOKEN: "${{ github.token }}" }

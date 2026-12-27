@@ -1,0 +1,29 @@
+# What to do for each alert: docs/operations.md
+groups:
+  - name: devtrack
+    rules:
+      - alert: TargetDown
+        expr: up == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations: { summary: "{{ $labels.job }} does not answer" }
+      - alert: OutboxStuck
+        expr: max(devtrack_outbox_oldest_seconds) > 60
+        for: 30s
+        labels: { severity: critical }
+        annotations: { summary: "Events have waited {{ $value | humanizeDuration }} to be published" }
+      - alert: FailedWork
+        expr: max by (queue) (devtrack_queue_depth{state="failed"}) > 0
+        for: 1m
+        labels: { severity: warning }
+        annotations: { summary: "{{ $value }} messages or jobs in {{ $labels.queue }} gave up" }
+      - alert: ManyErrors
+        expr: sum(rate(devtrack_http_request_seconds_count{status=~"5.."}[5m])) / sum(rate(devtrack_http_request_seconds_count[5m])) > 0.05
+        for: 2m
+        labels: { severity: critical }
+        annotations: { summary: "{{ $value | humanizePercentage }} of requests fail" }
+      - alert: SlowRequests
+        expr: histogram_quantile(0.95, sum by (le) (rate(devtrack_http_request_seconds_bucket[5m]))) > 1
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "One request in twenty takes longer than {{ $value | humanizeDuration }}" }

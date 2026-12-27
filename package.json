@@ -1,0 +1,53 @@
+{
+  "name": "devtrack",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.11"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "setup": "node scripts/setup.mjs",
+    "services:up": "docker compose up -d --wait",
+    "app:up": "docker compose --profile app up -d --build --wait",
+    "app:seed": "docker compose --profile app run --rm -e NODE_ENV=development api node dist/seed/index.js",
+    "app:down": "docker compose --profile app --profile monitoring down",
+    "monitoring:up": "docker compose --profile app --profile monitoring up -d --wait",
+    "db:backup": "node scripts/backup.mjs backup",
+    "db:restore": "node scripts/backup.mjs restore",
+    "platform:up": "node scripts/platform.mjs",
+    "deploy:local": "node scripts/deploy-local.mjs",
+    "cluster:open": "kubectl --context devtrack -n devtrack port-forward svc/web 8091:80",
+    "ops": "npm run ops -w @devtrack/api --",
+    "db:migrate": "npm run db:migrate -w @devtrack/api",
+    "db:seed": "npm run db:seed -w @devtrack/api",
+    "db:reset": "npm run db:reset -w @devtrack/api && node scripts/data.mjs reset",
+    "data:setup": "node scripts/data.mjs setup",
+    "data:up": "node scripts/data.mjs up",
+    "data:run": "node scripts/data.mjs run",
+    "test:data": "node scripts/data.mjs test",
+    "dev": "concurrently -k -n api,worker,web -c cyan,yellow,magenta \"npm run dev -w @devtrack/api\" \"npm run dev:worker -w @devtrack/api\" \"npm run dev -w @devtrack/web\"",
+    "build": "npm run build -w @devtrack/api && npm run build -w @devtrack/web",
+    "typecheck": "npm run typecheck --workspaces --if-present && tsc -p e2e",
+    "lint": "eslint .",
+    "test": "npm run test --workspaces --if-present",
+    "test:e2e": "playwright test -c e2e/playwright.config.ts"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@eslint/js": "10.0.1",
+    "@playwright/test": "1.66.1",
+    "@types/node": "24.19.5",
+    "concurrently": "10.1.0",
+    "eslint": "10.17.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.77.0",
+    "vite": "8.4.6",
+    "vitest": "5.1.2"
+  }
+}

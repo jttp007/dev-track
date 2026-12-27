@@ -1,0 +1,641 @@
+// Check constraints, partial unique indexes, the rank collation, text-search indexes and grants live
+// in the migrations as hand-written SQL, because this file cannot express them. test/schema.test.ts
+// fails if one of them disappears.
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "esm"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  OWNER
+  ADMIN
+  MEMBER
+  VIEWER
+}
+
+enum ProjectStatus {
+  PLANNED
+  ACTIVE
+  ON_HOLD
+  COMPLETED
+}
+
+enum SprintState {
+  PLANNED
+  ACTIVE
+  COMPLETED
+}
+
+enum TaskStatus {
+  BACKLOG
+  TODO
+  IN_PROGRESS
+  IN_REVIEW
+  DONE
+  CANCELED
+}
+
+enum TaskType {
+  FEATURE
+  BUG
+  CHORE
+}
+
+enum TaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum DeploymentStatus {
+  RUNNING
+  SUCCEEDED
+  FAILED
+  CANCELED
+}
+
+enum ReportStatus {
+  QUEUED
+  RUNNING
+  READY
+  FAILED
+}
+
+enum SprintOrigin {
+  PLANNED
+  CARRIED_OVER
+  ADDED_LATER
+}
+
+enum SprintOutcome {
+  COMPLETED
+  SPILLED
+  DROPPED
+}
+
+enum ActorType {
+  USER
+  INTEGRATION
+  SYSTEM
+}
+
+model User {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  email         String    @unique
+  name          String
+  passwordHash  String    @map("password_hash")
+  deactivatedAt DateTime? @map("deactivated_at") @db.Timestamptz(3)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  sessions      Session[]
+  memberships   WorkspaceMember[]
+  conversations AiConversation[]
+
+  @@map("users")
+}
+
+model Session {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  tokenHash  String   @unique @map("token_hash")
+  lastSeenAt DateTime @map("last_seen_at") @db.Timestamptz(3)
+  expiresAt  DateTime @map("expires_at") @db.Timestamptz(3)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+model Workspace {
+  id                String   @id @default(uuid(7)) @db.Uuid
+  slug              String   @unique
+  name              String
+  timeZone          String   @default("UTC") @map("time_zone")
+  isDemo            Boolean  @default(false) @map("is_demo")
+  /// An owner allows that the assistant sends project text to the configured outside provider.
+  aiExternal        Boolean  @default(false) @map("ai_external")
+  aiDailyTokenLimit Int      @default(200000) @map("ai_daily_token_limit")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  members       WorkspaceMember[]
+  invitations   Invitation[]
+  teams         Team[]
+  projects      Project[]
+  conversations AiConversation[]
+  aiUsage       AiUsage[]
+
+  @@map("workspaces")
+}
+
+model WorkspaceMember {
+  workspaceId        String    @map("workspace_id") @db.Uuid
+  userId             String    @map("user_id") @db.Uuid
+  role               Role
+  removedAt          DateTime? @map("removed_at") @db.Timestamptz(3)
+  emailNotifications Boolean   @default(true) @map("email_notifications")
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  workspace     Workspace      @relation(fields: [workspaceId], references: [id])
+  user          User           @relation(fields: [userId], references: [id])
+  teams         TeamMember[]
+  assignedTasks Task[]
+  notifications Notification[]
+  comments      Comment[]
+
+  @@id([workspaceId, userId])
+  @@index([userId])
+  @@map("workspace_members")
+}
+
+model Invitation {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  workspaceId    String    @map("workspace_id") @db.Uuid
+  email          String
+  role           Role
+  tokenHash      String    @unique @map("token_hash")
+  /// The emailed link has its own token, so sending it does not break the link the inviter copied.
+  emailTokenHash String?   @unique @map("email_token_hash")
+  invitedById    String    @map("invited_by_id") @db.Uuid
+  expiresAt      DateTime  @map("expires_at") @db.Timestamptz(3)
+  acceptedAt     DateTime? @map("accepted_at") @db.Timestamptz(3)
+  revokedAt      DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id])
+
+  @@index([workspaceId])
+  @@map("invitations")
+}
+
+model Team {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  workspaceId String    @map("workspace_id") @db.Uuid
+  name        String
+  description String    @default("")
+  archivedAt  DateTime? @map("archived_at") @db.Timestamptz(3)
+  version     Int       @default(1)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  workspace Workspace    @relation(fields: [workspaceId], references: [id])
+  members   TeamMember[]
+  projects  Project[]
+
+  @@unique([workspaceId, id])
+  @@map("teams")
+}
+
+model TeamMember {
+  workspaceId String   @map("workspace_id") @db.Uuid
+  teamId      String   @map("team_id") @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  team   Team            @relation(fields: [workspaceId, teamId], references: [workspaceId, id])
+  member WorkspaceMember @relation(fields: [workspaceId, userId], references: [workspaceId, userId])
+
+  @@id([teamId, userId])
+  @@index([workspaceId, userId])
+  @@map("team_members")
+}
+
+model Project {
+  id             String        @id @default(uuid(7)) @db.Uuid
+  workspaceId    String        @map("workspace_id") @db.Uuid
+  teamId         String?       @map("team_id") @db.Uuid
+  key            String
+  name           String
+  description    String        @default("")
+  status         ProjectStatus @default(ACTIVE)
+  nextTaskNumber Int           @default(1) @map("next_task_number")
+  startDate      DateTime?     @map("start_date") @db.Date
+  targetDate     DateTime?     @map("target_date") @db.Date
+  archivedAt     DateTime?     @map("archived_at") @db.Timestamptz(3)
+  version        Int           @default(1)
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  workspace       Workspace        @relation(fields: [workspaceId], references: [id])
+  team            Team?            @relation(fields: [workspaceId, teamId], references: [workspaceId, id], onDelete: NoAction, onUpdate: NoAction)
+  milestones      Milestone[]
+  sprints         Sprint[]
+  environments    Environment[]
+  deployments     Deployment[]
+  ingestionTokens IngestionToken[]
+  reports         Report[]
+  tasks           Task[]
+  chunks          AiChunk[]
+
+  @@unique([workspaceId, id])
+  @@unique([workspaceId, key])
+  @@index([workspaceId, teamId])
+  @@map("projects")
+}
+
+model Milestone {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  workspaceId String    @map("workspace_id") @db.Uuid
+  projectId   String    @map("project_id") @db.Uuid
+  name        String
+  description String    @default("")
+  dueDate     DateTime? @map("due_date") @db.Date
+  completedAt DateTime? @map("completed_at") @db.Timestamptz(3)
+  archivedAt  DateTime? @map("archived_at") @db.Timestamptz(3)
+  version     Int       @default(1)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  project Project @relation(fields: [workspaceId, projectId], references: [workspaceId, id])
+  tasks   Task[]
+
+  @@unique([projectId, id])
+  @@index([workspaceId, projectId])
+  @@map("milestones")
+}
+
+model Sprint {
+  id          String      @id @default(uuid(7)) @db.Uuid
+  workspaceId String      @map("workspace_id") @db.Uuid
+  projectId   String      @map("project_id") @db.Uuid
+  name        String
+  goal        String      @default("")
+  startsOn    DateTime    @map("starts_on") @db.Date
+  endsOn      DateTime    @map("ends_on") @db.Date
+  state       SprintState @default(PLANNED)
+  startedAt   DateTime?   @map("started_at") @db.Timestamptz(3)
+  completedAt DateTime?   @map("completed_at") @db.Timestamptz(3)
+  archivedAt  DateTime?   @map("archived_at") @db.Timestamptz(3)
+  version     Int         @default(1)
+  createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime    @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  project     Project            @relation(fields: [workspaceId, projectId], references: [workspaceId, id])
+  tasks       Task[]
+  memberships SprintMembership[]
+
+  @@unique([projectId, id])
+  @@unique([workspaceId, id])
+  @@index([workspaceId, projectId])
+  @@map("sprints")
+}
+
+model Task {
+  id          String       @id @default(uuid(7)) @db.Uuid
+  workspaceId String       @map("workspace_id") @db.Uuid
+  projectId   String       @map("project_id") @db.Uuid
+  number      Int
+  title       String
+  description String       @default("")
+  type        TaskType     @default(FEATURE)
+  status      TaskStatus   @default(BACKLOG)
+  priority    TaskPriority @default(MEDIUM)
+  estimate    Int?
+  rank        String
+  assigneeId  String?      @map("assignee_id") @db.Uuid
+  milestoneId String?      @map("milestone_id") @db.Uuid
+  sprintId    String?      @map("sprint_id") @db.Uuid
+  dueDate     DateTime?    @map("due_date") @db.Date
+  completedAt DateTime?    @map("completed_at") @db.Timestamptz(3)
+  archivedAt  DateTime?    @map("archived_at") @db.Timestamptz(3)
+  createdById String       @map("created_by_id") @db.Uuid
+  version     Int          @default(1)
+  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  project     Project            @relation(fields: [workspaceId, projectId], references: [workspaceId, id])
+  assignee    WorkspaceMember?   @relation(fields: [workspaceId, assigneeId], references: [workspaceId, userId], onDelete: NoAction, onUpdate: NoAction)
+  milestone   Milestone?         @relation(fields: [projectId, milestoneId], references: [projectId, id], onDelete: NoAction, onUpdate: NoAction)
+  sprint      Sprint?            @relation(fields: [projectId, sprintId], references: [projectId, id], onDelete: NoAction, onUpdate: NoAction)
+  comments    Comment[]
+  memberships SprintMembership[]
+
+  deployments DeploymentTask[]
+  statusSpans TaskStatusSpan[]
+
+  @@unique([workspaceId, id])
+  @@unique([projectId, number])
+  @@index([projectId, status, rank])
+  @@index([workspaceId, updatedAt, id])
+  @@index([workspaceId, assigneeId, status])
+  @@index([workspaceId, completedAt])
+  @@index([sprintId])
+  @@index([milestoneId])
+  @@map("tasks")
+}
+
+model SprintMembership {
+  id            String         @id @default(uuid(7)) @db.Uuid
+  workspaceId   String         @map("workspace_id") @db.Uuid
+  sprintId      String         @map("sprint_id") @db.Uuid
+  taskId        String         @map("task_id") @db.Uuid
+  origin        SprintOrigin?
+  outcome       SprintOutcome?
+  pointsAtEntry Int?           @map("points_at_entry")
+  pointsAtExit  Int?           @map("points_at_exit")
+  addedAt       DateTime       @map("added_at") @db.Timestamptz(3)
+  removedAt     DateTime?      @map("removed_at") @db.Timestamptz(3)
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  sprint Sprint @relation(fields: [workspaceId, sprintId], references: [workspaceId, id])
+  task   Task   @relation(fields: [workspaceId, taskId], references: [workspaceId, id])
+
+  @@index([sprintId])
+  @@index([taskId, removedAt])
+  @@map("sprint_memberships")
+}
+
+model Comment {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  workspaceId String    @map("workspace_id") @db.Uuid
+  taskId      String    @map("task_id") @db.Uuid
+  authorId    String    @map("author_id") @db.Uuid
+  body        String
+  editedAt    DateTime? @map("edited_at") @db.Timestamptz(3)
+  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  task   Task            @relation(fields: [workspaceId, taskId], references: [workspaceId, id])
+  author WorkspaceMember @relation(fields: [workspaceId, authorId], references: [workspaceId, userId])
+
+  @@index([taskId, createdAt])
+  @@map("comments")
+}
+
+/// Append-only. The application role may only SELECT and INSERT. No foreign keys, so history survives.
+model ActivityEvent {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  seq           BigInt    @unique @default(autoincrement())
+  workspaceId   String    @map("workspace_id") @db.Uuid
+  projectId     String?   @map("project_id") @db.Uuid
+  type          String
+  schemaVersion Int       @default(1) @map("schema_version")
+  entityType    String    @map("entity_type")
+  entityId      String    @map("entity_id") @db.Uuid
+  entityLabel   String    @map("entity_label")
+  actorType     ActorType @map("actor_type")
+  actorId       String?   @map("actor_id") @db.Uuid
+  requestId     String    @map("request_id") @db.Uuid
+  data          Json
+  occurredAt    DateTime  @map("occurred_at") @db.Timestamptz(3)
+
+  outbox OutboxMessage?
+
+  @@index([workspaceId, seq])
+  @@index([workspaceId, projectId, seq])
+  @@index([entityId, seq])
+  @@map("activity_events")
+}
+
+/// Events that RabbitMQ has not confirmed yet. Written in the transaction of the change.
+model OutboxMessage {
+  eventId     String    @id @map("event_id") @db.Uuid
+  publishedAt DateTime? @map("published_at") @db.Timestamptz(3)
+
+  event ActivityEvent @relation(fields: [eventId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@map("outbox_messages")
+}
+
+model Notification {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  workspaceId String    @map("workspace_id") @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  /// One event or reminder reaches a person once, however often it is delivered.
+  dedupeKey   String    @unique @map("dedupe_key")
+  kind        String
+  title       String
+  detail      String    @default("")
+  /// Path inside the workspace, for example "tasks/WEB-12".
+  link        String
+  readAt      DateTime? @map("read_at") @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  member WorkspaceMember @relation(fields: [workspaceId, userId], references: [workspaceId, userId])
+
+  @@index([workspaceId, userId, id])
+  @@map("notifications")
+}
+
+model Report {
+  id            String       @id @default(uuid(7)) @db.Uuid
+  workspaceId   String       @map("workspace_id") @db.Uuid
+  projectId     String       @map("project_id") @db.Uuid
+  requestedById String       @map("requested_by_id") @db.Uuid
+  status        ReportStatus @default(QUEUED)
+  fromDate      DateTime     @map("from_date") @db.Date
+  toDate        DateTime     @map("to_date") @db.Date
+  content       Json?
+  csv           String?
+  finishedAt    DateTime?    @map("finished_at") @db.Timestamptz(3)
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  project Project @relation(fields: [workspaceId, projectId], references: [workspaceId, id])
+
+  @@index([projectId, id])
+  @@map("reports")
+}
+
+/// Lets a script or a pipeline report deployments of one project, and nothing else.
+model IngestionToken {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  workspaceId String    @map("workspace_id") @db.Uuid
+  projectId   String    @map("project_id") @db.Uuid
+  name        String
+  tokenHash   String    @unique @map("token_hash")
+  createdById String    @map("created_by_id") @db.Uuid
+  lastUsedAt  DateTime? @map("last_used_at") @db.Timestamptz(3)
+  revokedAt   DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  project Project @relation(fields: [workspaceId, projectId], references: [workspaceId, id])
+
+  @@index([projectId])
+  @@map("ingestion_tokens")
+}
+
+model Environment {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  workspaceId  String   @map("workspace_id") @db.Uuid
+  projectId    String   @map("project_id") @db.Uuid
+  name         String
+  isProduction Boolean  @map("is_production")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  project     Project      @relation(fields: [workspaceId, projectId], references: [workspaceId, id])
+  deployments Deployment[]
+
+  @@unique([projectId, name])
+  @@unique([projectId, id])
+  @@map("environments")
+}
+
+model Deployment {
+  id                String           @id @default(uuid(7)) @db.Uuid
+  workspaceId       String           @map("workspace_id") @db.Uuid
+  projectId         String           @map("project_id") @db.Uuid
+  environmentId     String           @map("environment_id") @db.Uuid
+  source            String
+  externalId        String           @map("external_id")
+  commitSha         String           @map("commit_sha")
+  workflowName      String           @map("workflow_name")
+  runUrl            String?          @map("run_url")
+  status            DeploymentStatus
+  steps             Json
+  startedAt         DateTime         @map("started_at") @db.Timestamptz(3)
+  finishedAt        DateTime?        @map("finished_at") @db.Timestamptz(3)
+  /// The release reached people and then caused a problem. A failed workflow is something else: `status = FAILED`.
+  failureDetectedAt DateTime?        @map("failure_detected_at") @db.Timestamptz(3)
+  recoveredAt       DateTime?        @map("recovered_at") @db.Timestamptz(3)
+  createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  project     Project            @relation(fields: [workspaceId, projectId], references: [workspaceId, id])
+  environment Environment        @relation(fields: [projectId, environmentId], references: [projectId, id], onDelete: NoAction, onUpdate: NoAction)
+  commits     DeploymentCommit[]
+  tasks       DeploymentTask[]
+
+  @@unique([workspaceId, id])
+  @@unique([projectId, source, externalId])
+  @@index([workspaceId, startedAt, id])
+  @@index([projectId, finishedAt])
+  @@map("deployments")
+}
+
+model DeploymentCommit {
+  deploymentId String   @map("deployment_id") @db.Uuid
+  sha          String
+  position     Int
+  committedAt  DateTime @map("committed_at") @db.Timestamptz(3)
+  subject      String
+
+  deployment Deployment @relation(fields: [deploymentId], references: [id])
+
+  @@id([deploymentId, sha])
+  @@index([sha])
+  @@map("deployment_commits")
+}
+
+/// Found through task keys such as WEB-42 in commit subjects.
+model DeploymentTask {
+  workspaceId  String @map("workspace_id") @db.Uuid
+  deploymentId String @map("deployment_id") @db.Uuid
+  taskId       String @map("task_id") @db.Uuid
+
+  deployment Deployment @relation(fields: [workspaceId, deploymentId], references: [workspaceId, id])
+  task       Task       @relation(fields: [workspaceId, taskId], references: [workspaceId, id])
+
+  @@id([deploymentId, taskId])
+  @@index([taskId])
+  @@map("deployment_tasks")
+}
+
+/// Each worker writes what it sees every ten seconds. An old row means that the worker stopped.
+model WorkerHeartbeat {
+  id     String   @id
+  seenAt DateTime @map("seen_at") @db.Timestamptz(3)
+  detail Json
+
+  @@map("worker_heartbeats")
+}
+
+/// How long a task was in each status. Calculated from the activity events; never written by hand.
+model TaskStatusSpan {
+  workspaceId String     @map("workspace_id") @db.Uuid
+  taskId      String     @map("task_id") @db.Uuid
+  position    Int
+  status      TaskStatus
+  enteredAt   DateTime   @map("entered_at") @db.Timestamptz(3)
+  exitedAt    DateTime?  @map("exited_at") @db.Timestamptz(3)
+
+  task Task @relation(fields: [workspaceId, taskId], references: [workspaceId, id])
+
+  @@id([taskId, position])
+  @@index([workspaceId, status, enteredAt])
+  @@map("task_status_spans")
+}
+
+/// Derived from projects, tasks, comments, milestones, sprints and deployments: `npm run ops -- reindex` builds it again.
+model AiChunk {
+  id             String                @id @default(uuid(7)) @db.Uuid
+  workspaceId    String                @map("workspace_id") @db.Uuid
+  projectId      String                @map("project_id") @db.Uuid
+  sourceType     String                @map("source_type")
+  sourceId       String                @map("source_id") @db.Uuid
+  part           Int
+  content        String
+  /// Of the whole record, so an unchanged record is not embedded again.
+  contentHash    String                @map("content_hash")
+  embeddingModel String                @map("embedding_model")
+  /// Without a fixed length: another model may use another one. Search reads only one model at a time.
+  embedding      Unsupported("vector")
+  indexedAt      DateTime              @default(now()) @map("indexed_at") @db.Timestamptz(3)
+
+  project Project @relation(fields: [workspaceId, projectId], references: [workspaceId, id], onDelete: Cascade)
+
+  @@unique([sourceType, sourceId, part])
+  @@index([workspaceId, projectId])
+  @@map("ai_chunks")
+}
+
+/// Private to one person.
+model AiConversation {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  workspaceId String   @map("workspace_id") @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  title       String
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  workspace Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages  AiMessage[]
+
+  @@index([workspaceId, userId, updatedAt])
+  @@map("ai_conversations")
+}
+
+/// One question with its answer. Both are saved together, when the answer is complete.
+model AiMessage {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  conversationId String   @map("conversation_id") @db.Uuid
+  question       String
+  projectId      String?  @map("project_id") @db.Uuid
+  /// Checked statements and their sources, in the form that the page shows.
+  answer         Json
+  provider       String
+  tokensIn       Int      @map("tokens_in")
+  tokensOut      Int      @map("tokens_out")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  conversation AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, id])
+  @@map("ai_messages")
+}
+
+/// Tokens of a workspace on one UTC day, including those of answers that failed.
+model AiUsage {
+  workspaceId String   @map("workspace_id") @db.Uuid
+  day         DateTime @db.Date
+  tokens      Int
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@id([workspaceId, day])
+  @@map("ai_usage")
+}

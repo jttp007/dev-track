@@ -1,0 +1,63 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/inter';
+
+/* The tokens from docs/ui.md. Components use these names, never raw colors.
+   static: charts read some of them by a computed name, which Tailwind cannot see and would drop. */
+@theme static {
+  --color-*: initial;
+  --color-background: #0b1220;
+  --color-sidebar: #111a2b;
+  --color-card: #182235;
+  --color-raised: #202c43;
+  --color-border: #29354a;
+  --color-border-strong: #64748b;
+  --color-text: #f1f5f9;
+  --color-muted: #94a3b8;
+  --color-primary: #818cf8;
+  --color-primary-hover: #a5b0fb;
+  --color-on-primary: #0b1220;
+  --color-secondary: #2dd4bf;
+  --color-success: #4ade80;
+  --color-warning: #fbbf24;
+  --color-danger: #f87171;
+  --color-info: #38bdf8;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+
+  /* Chart series, in fixed order. Validated on the card color for lightness, contrast and color blindness. */
+  --color-series-1: #7c86f5;
+  --color-series-2: #1fa896;
+  --color-series-3: #c98a1b;
+  --color-series-4: #d9589b;
+  --color-series-5: #3b9bd9;
+
+  --font-sans: 'Inter Variable', system-ui, sans-serif;
+  --radius-control: 6px;
+  --radius-card: 10px;
+}
+
+@layer base {
+  html { background: var(--color-background); color: var(--color-text); font-size: 16px; }
+  body { font: 400 14px/1.5 var(--font-sans); min-height: 100dvh; -webkit-font-smoothing: antialiased; }
+  h1, h2, h3 { font-weight: 600; text-wrap: balance; }
+  :focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+  button:not(:disabled), [role='button'], select, summary { cursor: pointer; }
+  ::selection { background: #818cf855; }
+  dialog { color: inherit; }
+  dialog::backdrop { background: #060a13cc; }
+  * { scrollbar-color: var(--color-border-strong) transparent; scrollbar-width: thin; }
+  .recharts-surface:focus-visible, .recharts-wrapper *:focus { outline: none; }
+}
+
+@layer components {
+  .control {
+    @apply w-full rounded-control border border-border-strong bg-background px-3 text-sm text-text placeholder:text-muted disabled:opacity-60;
+    height: 36px;
+  }
+  textarea.control { height: auto; padding-block: 8px; }
+  .control[aria-invalid='true'] { border-color: var(--color-danger); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}
