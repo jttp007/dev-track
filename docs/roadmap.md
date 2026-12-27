@@ -82,7 +82,7 @@ Real features: assignment and mention notifications, invitation and reminder ema
 
 - [x] One command starts the whole application from images in Compose. Another deploys it to minikube.
 - [x] Containers run without root, and images are scanned in CI. Known high findings are fixed or listed with a reason.
-- [ ] CI runs lint, types, tests, builds and migration checks on each pull request, and publishes images from `main`. **Written and checked with `actionlint`, never run:** it needs a GitHub repository (decision 5).
+- [ ] CI runs lint, types, tests, builds and migration checks on each pull request, and publishes images from `main`. **Blocked:** the workflow is written and checked with `actionlint`, but GitHub started none of its jobs on the first push (2026-12-27). The billing of the GitHub account must be settled first.
 - [x] A rollout of a broken version stops by itself, the previous version keeps serving, and rolling back is documented and tried.
 - [x] Each deployment reports itself to DevTrack and appears on the Deployments page with steps, commits and duration. Sending the report twice shows it once. An invalid or revoked token is refused.
 - [x] The four delivery metrics match values worked out by hand for a fixed set of deployments.
@@ -145,7 +145,7 @@ Can wait:
 
 | # | Decision | Needed by | Proposal |
 | --- | --- | --- | --- |
-| 5 | GitHub repository, public or private | M3 | |
+| 5 | GitHub repository, public or private | M3 | Decided on 2026-12-27: private, `jttp007/dev-track` |
 | 6 | Hosting provider and monthly budget | M3 | Run on minikube; write the hosted configuration without applying it |
 | 7 | AI placement | M6 | TypeScript, inside the application |
 | 8 | Whether to use Claude, and the budget | M6 | Built-in rules until you choose. Embeddings are calculated locally |
