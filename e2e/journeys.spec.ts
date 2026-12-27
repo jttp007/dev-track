@@ -280,7 +280,7 @@ test('trends narrow by project and period, and agree with the live pages', async
   await expect(page.getByText(/^Data up to/)).toBeVisible();
   const card = (label: string) => page.locator('div').filter({ has: page.getByText(label, { exact: true }) }).last();
   await page.getByLabel('Project', { exact: true }).selectOption({ label: 'Billing API' });
-  await page.getByLabel('Period').selectOption({ label: 'Last 12 weeks' });
+  await page.getByLabel('Period', { exact: true }).selectOption({ label: 'Last 12 weeks' });
   await expect(page.getByRole('table', { name: 'Projects side by side' }).getByRole('row')).toHaveCount(2);
   const finished = (await card('Finished tasks').innerText()).match(/\n(\d+)/)![1]!;
   const cycle = (await card('Cycle time').innerText()).match(/[\d.]+ (days|h)/)![0];
