@@ -117,7 +117,7 @@ Tried on 27 December 2026 with 822 activity records: backup 3 s, restore 7 s, id
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` checks types, lint, tests, builds, migrations, browser journeys and images on each pull request. On `main` it also publishes the images it has scanned to the GitHub container registry. The file passes `actionlint`. **None of its jobs has run yet**: GitHub refuses to start them until the billing of the account is settled.
+`.github/workflows/ci.yml` checks types, lint, tests, builds, migrations, browser journeys and images on each pull request. On `main` it also publishes the images it has scanned to the GitHub container registry. The file passes `actionlint`. **None of its jobs has run yet.**
 
 ## A hosted installation
 
