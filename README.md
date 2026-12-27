@@ -74,6 +74,5 @@ Releases, monitoring, backup, repair and the optional language model are describ
 ## What is not done
 
 - **Hosting.** There is no public address. It needs a provider, a budget and an account. Images, manifests and the release were tried on a local Kubernetes cluster.
-- **No continuous integration job has run yet.** The workflow is written and checked with a linter.
 - **No language model has answered yet.** The assistant works with built-in rules. The connection to Claude is written and tested against a local stand-in, and needs an Anthropic account.
 - **Accounts:** there is no email confirmation, password reset or second factor.

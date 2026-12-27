@@ -49,10 +49,11 @@ Three container images, a Compose stack of the whole application, a local Kubern
 - **Network policies were accepted and ignored.** minikube's default network does not enforce them. Only a test that tried a forbidden connection could show the difference.
 - **`npm ci --omit=dev` still installed the Prisma command line**, because it is an optional peer of the client. It was a quarter of a gigabyte, and the source of all findings in the image scan.
 - **Every published nginx image had critical findings** that Alpine had already fixed. Using the distribution's own package solved it, and is a reminder to scan the base image too, not only our own code.
+- **The first CI run failed on a test that always passed on the laptop.** The browser test looked for the label "Period", which also matches chart names such as "Open tasks at the end of each period". On the laptop the charts loaded after that step, in CI before it. Waiting for the charts first made it fail on the laptop too, and an exact label fixed it.
 
 ## What remains limited
 
-- CI has never run, and nothing is hosted: both wait for decisions of the owner.
+- CI runs on `main`, but has not been tried on a pull request. Nothing is hosted: that waits for a decision of the owner.
 - The cluster has one node. It cannot show node failures, load balancers or real certificates.
 - Alerts are shown, not sent.
 - In a failed release, web and worker of the new version run for a moment next to the old API. A new version must therefore work with the one before it.

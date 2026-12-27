@@ -82,7 +82,7 @@ Real features: assignment and mention notifications, invitation and reminder ema
 
 - [x] One command starts the whole application from images in Compose. Another deploys it to minikube.
 - [x] Containers run without root, and images are scanned in CI. Known high findings are fixed or listed with a reason.
-- [ ] CI runs lint, types, tests, builds and migration checks on each pull request, and publishes images from `main`. **Written and checked with `actionlint`, but no job has run yet.**
+- [ ] CI runs lint, types, tests, builds and migration checks on each pull request, and publishes images from `main`. **Works on `main` since 2026-12-27:** all jobs passed and the three images were published. It has not been tried on a pull request yet.
 - [x] A rollout of a broken version stops by itself, the previous version keeps serving, and rolling back is documented and tried.
 - [x] Each deployment reports itself to DevTrack and appears on the Deployments page with steps, commits and duration. Sending the report twice shows it once. An invalid or revoked token is refused.
 - [x] The four delivery metrics match values worked out by hand for a fixed set of deployments.
